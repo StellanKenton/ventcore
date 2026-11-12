@@ -27,6 +27,9 @@ extern "C" {
 #define SENSOR_TASK_STACK_SIZE           512U
 #define SENSOR_TASK_PRIORITY             20U
 #define SENSOR_TASK_INTERVAL_MS          3U
+/* VentTask runs once per sensor sample pair; the timeout keeps control alive if sampling stalls. */
+#define VENT_TASK_SENSOR_SAMPLES         (VENT_TASK_INTERVAL_MS / SENSOR_TASK_INTERVAL_MS)
+#define VENT_TASK_SYNC_TIMEOUT_MS        (VENT_TASK_INTERVAL_MS + SENSOR_TASK_INTERVAL_MS)
 
 #define SYS_TASK_STACK_SIZE              256U
 #define SYS_TASK_PRIORITY                21U

@@ -156,7 +156,7 @@ static int8_t phaseControllerInspirationStart(eBreathTriggerReason triggerReason
         gPhaseController.mandatoryDelayMs - lElapsedMs : 0U;
     uint8_t lSupport = (uint8_t)(gPhaseController.activePlan.mandatoryIntervalMs != 0U &&
         gPhaseController.activePlan.mode == breathSchedulerModeGet() &&
-        gPhaseController.activePlan.mode != VENT_MD_APRV &&
+        breathPlanHasTraits(&gPhaseController.activePlan, BREATH_MODE_TIMED_RELEASE) == 0U &&
         (triggerReason == BREATH_TRIGGER_REASON_PRESSURE || triggerReason == BREATH_TRIGGER_REASON_FLOW) &&
         lRemainingMs > gPhaseController.activePlan.syncWindowMs);
 
@@ -271,8 +271,7 @@ int8_t phaseControllerTrigger(eBreathTriggerReason triggerReason, uint32_t nowMs
      * They still obey the minimum expiration guard below. */
     if ((gPhaseController.expirationCaptureComplete == 0U) &&
         !((triggerReason == BREATH_TRIGGER_REASON_APNEA_BACKUP) &&
-          ((gPhaseController.activePlan.mode == VENT_MD_PSV_ST) ||
-           (gPhaseController.activePlan.mode == VENT_MD_VS) ||
+          (breathPlanHasTraits(&gPhaseController.activePlan, BREATH_MODE_BACKUP_NO_CAPTURE) ||
            (gPhaseController.activePlan.mandatoryIntervalMs != 0U)))) {
         return PHASE_CONTROL_ERROR_STATE;
     }
@@ -286,7 +285,7 @@ int8_t phaseControllerTrigger(eBreathTriggerReason triggerReason, uint32_t nowMs
     if (lExpirationElapsedMs < gPhaseController.activePlan.minimumExpiratoryTimeMs) {
         return PHASE_CONTROL_ERROR_STATE;
     }
-    if (gPhaseController.activePlan.mode == VENT_MD_APRV &&
+    if (breathPlanHasTraits(&gPhaseController.activePlan, BREATH_MODE_TIMED_RELEASE) &&
         triggerReason != BREATH_TRIGGER_REASON_APNEA_BACKUP &&
         gPhaseController.activePlan.triggerReason != BREATH_TRIGGER_REASON_APNEA_BACKUP) {
         /* Patient effort at the low level never shortens the timed release. */
@@ -420,7 +419,7 @@ static void phaseControllerPressureFallProcess(uint32_t expirationElapsedMs)
     float lRemaining;
     float lTimeProgress;
 
-    if (breathPlanIsHighLevel(&gPhaseController.activePlan) && gPhaseController.activePlan.mode == VENT_MD_APRV) {
+    if (breathPlanIsHighLevel(&gPhaseController.activePlan) && breathPlanHasTraits(&gPhaseController.activePlan, BREATH_MODE_TIMED_RELEASE)) {
         (void)phaseControlSet(PHASE_REF_PRESSURE, gPhaseController.activePlan.peepCmh2o);
         return;
     }
@@ -470,7 +469,7 @@ void phaseControllerProcess(uint32_t nowMs)
             break;
 
         case PHASE_INSP:
-            if ((gPhaseController.activePlan.mode == VENT_MD_BAPAP || gPhaseController.activePlan.mode == VENT_MD_APRV) &&
+            if (breathPlanHasTraits(&gPhaseController.activePlan, BREATH_MODE_BILEVEL) &&
                 (!(gPhaseController.activePlan.limitSettings->pressureHigh > gPhaseController.activePlan.peepCmh2o &&
                    gPhaseController.activePlan.limitSettings->pressureHigh <= 100.0F) ||
                  controlDataGet(PAT_REAL_PRS) >= gPhaseController.activePlan.limitSettings->pressureHigh)) {

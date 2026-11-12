@@ -18,6 +18,7 @@ typedef void *TaskHandle_t;
 #define configMAX_PRIORITIES 32U
 #define configTICK_RATE_HZ 1000U
 #define pdPASS 1
+#define pdTRUE 1
 #define pdMS_TO_TICKS(ms) ((TickType_t)(((TickType_t)(ms) * configTICK_RATE_HZ) / 1000U))
 #define taskYIELD() ((void)0)
 #define taskENTER_CRITICAL() ((void)0)
@@ -29,6 +30,8 @@ void vTaskDelay(TickType_t ticks);
 BaseType_t xTaskDelayUntil(TickType_t *previous, TickType_t period);
 TickType_t xTaskGetTickCount(void);
 void vTaskStartScheduler(void);
+BaseType_t xTaskNotifyGive(TaskHandle_t handle);
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks);
 #endif
 '''
 HARNESS = r'''
@@ -54,6 +57,17 @@ void vTaskDelete(TaskHandle_t handle) { (void)handle; }
 void vTaskDelay(TickType_t ticks) { gDelay = ticks; }
 TickType_t xTaskGetTickCount(void) { return gNow; }
 void vTaskStartScheduler(void) {}
+static TaskHandle_t gNotified;
+static uint32_t gPending;
+BaseType_t xTaskNotifyGive(TaskHandle_t handle) { gNotified = handle; gPending++; return pdPASS; }
+/** Model a clearing take: return the pending count, or 0 when the wait times out. */
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks) {
+    uint32_t lPending = gPending;
+    assert(clear == pdTRUE);
+    gDelay = ticks;
+    gPending = 0U;
+    return lPending;
+}
 /** Model the kernel's unsigned absolute wake update and observe blocking time. */
 BaseType_t xTaskDelayUntil(TickType_t *previous, TickType_t period) {
     gPrevious = *previous;
@@ -87,6 +101,16 @@ int main(void) {
     assert(lOps->taskDelayUntilMs(NULL, 20U) == REP_RTOS_STATUS_INVALID_PARAM);
     assert(lOps->taskDelayUntilMs(&lWake, 0U) == REP_RTOS_STATUS_INVALID_PARAM);
     assert(lWake == 123U);
+    int lTask;
+    lOps->taskNotify(NULL);
+    assert(gPending == 0U);
+    assert(lOps->taskNotifyWaitMs(9U) == REP_RTOS_STATUS_TIMEOUT);
+    assert(gDelay == 9U);
+    lOps->taskNotify(&lTask);
+    lOps->taskNotify(&lTask);
+    assert(gNotified == &lTask);
+    assert(lOps->taskNotifyWaitMs(9U) == REP_RTOS_STATUS_OK);
+    assert(lOps->taskNotifyWaitMs(9U) == REP_RTOS_STATUS_TIMEOUT);
     return 0;
 }
 /**************************End of file********************************/
@@ -115,7 +139,7 @@ def main():
                         str(ROOT / 'User/module/rtos/portrtos.c'),
                         '-o', str(executable)], check=True, env=environment)
         subprocess.run([str(executable)], check=True, env=environment)
-    print('PASS: 71-minute boundary, captured uptime, 24 hours, 32-bit tick wrap, invalid arguments')
+    print('PASS: 71-minute boundary, captured uptime, 24 hours, 32-bit tick wrap, invalid arguments, task notify/timeout')
 
 
 if __name__ == '__main__':

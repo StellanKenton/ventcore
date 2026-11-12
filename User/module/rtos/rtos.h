@@ -20,6 +20,7 @@ extern "C" {
 #define REP_RTOS_STATUS_INVALID_PARAM    (-1)
 #define REP_RTOS_STATUS_NOT_READY        (-2)
 #define REP_RTOS_STATUS_ERROR            (-3)
+#define REP_RTOS_STATUS_TIMEOUT          (-4)
 
 typedef void (*pfRepRtosTaskEntry)(void *argument);
 typedef void *repRtosTaskHandle;
@@ -38,6 +39,8 @@ typedef struct stRepRtosOps {
     void (*taskDelete)(repRtosTaskHandle handle);
     int8_t (*taskDelayMs)(uint32_t delayMs);
     int8_t (*taskDelayUntilMs)(uint32_t *previousWakeMs, uint32_t periodMs);
+    void (*taskNotify)(repRtosTaskHandle handle);
+    int8_t (*taskNotifyWaitMs)(uint32_t timeoutMs);
     uint32_t (*getTickMs)(void);
     void (*enterCritical)(void);
     void (*exitCritical)(void);
@@ -55,6 +58,19 @@ int8_t repRtosTaskDelayMs(uint32_t delayMs);
  * @return REP_RTOS_STATUS_OK on success, otherwise a negative error code.
  */
 int8_t repRtosTaskDelayUntilMs(uint32_t *previousWakeMs, uint32_t periodMs);
+
+/**
+ * @brief Wake a task blocked in repRtosTaskNotifyWaitMs(); task context only.
+ * @param handle Target task handle; NULL is ignored.
+ */
+void repRtosTaskNotify(repRtosTaskHandle handle);
+
+/**
+ * @brief Block the calling task until notified or timed out; clears pending notifications.
+ * @param timeoutMs Maximum blocking time in milliseconds.
+ * @return REP_RTOS_STATUS_OK when notified, REP_RTOS_STATUS_TIMEOUT on timeout.
+ */
+int8_t repRtosTaskNotifyWaitMs(uint32_t timeoutMs);
 uint32_t repRtosGetTickMs(void);
 void repRtosEnterCritical(void);
 void repRtosExitCritical(void);

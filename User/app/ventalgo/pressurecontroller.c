@@ -204,10 +204,10 @@ static int8_t pressureControllerOuterLoopProcess(const stBreathPlan *plan,
     }
 
     /* PAC alarm thresholds do not cap the pressure-control target. */
-    lPressureLimit = plan->mode == VENT_MD_PAC ?
+    lPressureLimit = breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED) ?
                      PRESSURE_CONTROLLER_INSP_TARGET_MAX :
                      plan->limitSettings->pressureHigh;
-    if (((plan->mode == VENT_MD_CPAP_PSV) || (plan->mode == VENT_MD_PSV_ST)) &&
+    if (breathPlanHasTraits(plan, BREATH_MODE_SUPPORT_ONLY) &&
         (plan->pressureLimitCmh2o < lPressureLimit)) {
         lPressureLimit = plan->pressureLimitCmh2o;
     }
@@ -227,14 +227,14 @@ static int8_t pressureControllerOuterLoopProcess(const stBreathPlan *plan,
     lFlow = controlDataGet(INSP_REAL_FLOW) * PRESSURE_CONTROLLER_FLOW_INPUT_SCALE;
     /* PAC high-flow filling can exceed the legacy 70 L/min model ceiling. */
     lFlow = pressureControllerClamp(lFlow, 0.0F,
-        plan->mode == VENT_MD_PAC ? PRESSURE_CONTROLLER_PAC_FLOW_INPUT_MAX :
+        breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED) ? PRESSURE_CONTROLLER_PAC_FLOW_INPUT_MAX :
         PRESSURE_CONTROLLER_FLOW_INPUT_MAX);
     lFlowCompensation = (PRESSURE_CONTROLLER_FLOW_FF_LINEAR * lFlow) +
                         (PRESSURE_CONTROLLER_FLOW_FF_QUADRATIC * lFlow * lFlow);
     lFlowCompensationMaximum = (plan->inspiratoryPressureCmh2o - plan->peepCmh2o) *
                                PRESSURE_CONTROLLER_FLOW_FF_DELTA_RATIO;
     /* Blend additional head/lead above the validated low-PEEP operating range. */
-    if ((plan->mode == VENT_MD_PAC) &&
+    if (breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED) &&
         (plan->inspiratoryPressureCmh2o > PRESSURE_CONTROLLER_PAC_GAIN_REFERENCE)) {
         lPeepCompensation = pressureControllerClamp(
             (plan->peepCmh2o - PRESSURE_CONTROLLER_PAC_FLOW_PEEP_BASE) /
@@ -246,7 +246,7 @@ static int8_t pressureControllerOuterLoopProcess(const stBreathPlan *plan,
     }
     lFlowCompensationMaximum = pressureControllerClamp(lFlowCompensationMaximum,
                                                         0.0F,
-                                                        plan->mode == VENT_MD_PAC ?
+                                                        breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED) ?
                                                         PRESSURE_CONTROLLER_PAC_FLOW_FF_MAX :
                                                         PRESSURE_CONTROLLER_FLOW_FF_MAX);
     lFlowCompensation = pressureControllerClamp(lFlowCompensation,
@@ -260,7 +260,7 @@ static int8_t pressureControllerOuterLoopProcess(const stBreathPlan *plan,
         /* The measured flow is already filtered; avoid another lag while the
          * high-pressure lung fills and the required pipe-loss head falls. */
         gPressureFlowCompensation +=
-            ((plan->mode == VENT_MD_PAC) &&
+            (breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED) &&
              (plan->inspiratoryPressureCmh2o > PRESSURE_CONTROLLER_PAC_GAIN_REFERENCE) ?
              PRESSURE_CONTROLLER_PAC_FLOW_FF_HOLD_FILTER_GAIN :
              PRESSURE_CONTROLLER_FLOW_FF_HOLD_FILTER_GAIN) *
@@ -345,7 +345,7 @@ static void pressureControllerHoldReliefProcess(const stBreathPlan *plan, stActu
 
     lExcessPressure = lPatientPressure -
                       phaseControlGet(PHASE_REF_PRESSURE);
-    if (plan->mode == VENT_MD_PAC || (plan->mode == VENT_MD_P_SIMV && plan->breathType == BREATH_TYPE_MANDATORY_PRESSURE)) {
+    if (breathPlanHasTraits(plan, BREATH_MODE_PRESSURE_HOLD) && plan->breathType == BREATH_TYPE_MANDATORY_PRESSURE) {
         /* As in expiration capture, close before falling pressure crosses target. */
         gPressureHoldPressureSlope += PRESSURE_CONTROLLER_HOLD_SLOPE_FILTER_GAIN *
             (((lPatientPressure - gPressureHoldPreviousPressure) /
@@ -406,7 +406,7 @@ static int8_t pressureControllerClosedLoopProcess(const stBreathPlan *plan,
               lBlowerFeedforward;
     /* Brake residual deceleration as flow loss vanishes; this transient
      * correction stays outside the PI integral and fades as speed settles. */
-    if ((plan->mode == VENT_MD_PAC) && (gPressureHoldBrakeActive != 0U)) {
+    if (breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED) && (gPressureHoldBrakeActive != 0U)) {
         lEffort += pressureControllerClamp(
             -gPressureHoldSpeedSlope * PRESSURE_CONTROLLER_SETTLED_BRAKE_TIME_S,
             0.0F, PRESSURE_CONTROLLER_SETTLED_BRAKE_MAX) * pressureControllerClamp(
@@ -468,7 +468,7 @@ static int8_t pressureControllerHoldProcess(const stBreathPlan *plan,
         gPressureHoldSpeedSlope = 0.0F;
     }
     /* Latch lower bandwidth in the PAC filling tail; reset on the next rise. */
-    if ((plan->mode == VENT_MD_PAC || (plan->mode == VENT_MD_P_SIMV && plan->breathType == BREATH_TYPE_MANDATORY_PRESSURE)) && (gPressureHoldSettled == 0U) &&
+    if (breathPlanHasTraits(plan, BREATH_MODE_PRESSURE_HOLD) && (plan->breathType == BREATH_TYPE_MANDATORY_PRESSURE) && (gPressureHoldSettled == 0U) &&
         (controlDataGet(PAT_REAL_FLOW) <= PRESSURE_CONTROLLER_SETTLED_FLOW_MAX) &&
         (controlDataGet(PAT_REAL_PRS) >= plan->inspiratoryPressureCmh2o -
          PRESSURE_CONTROLLER_SETTLED_PRESSURE_BAND) &&
@@ -574,7 +574,7 @@ int8_t pressureControllerProcess(const stBreathPlan *plan, stActuatorRequest *re
             pressureControllerStateEnter(PRESSURE_CONTROLLER_INSP_RISE);
             /* Blower pressure sensitivity rises with operating pressure. Keep the PAC
              * filling loop below the delayed actuator bandwidth before low-flow capture. */
-            if (plan->mode == VENT_MD_PAC) {
+            if (breathPlanHasTraits(plan, BREATH_MODE_PC_TUNED)) {
                 float lGainScale = pressureControllerClamp(
                     PRESSURE_CONTROLLER_PAC_GAIN_REFERENCE / pressureControllerClamp(
                         plan->inspiratoryPressureCmh2o, PRESSURE_CONTROLLER_PAC_GAIN_REFERENCE,

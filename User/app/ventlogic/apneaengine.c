@@ -40,11 +40,11 @@ void apneaEngineProcess(uint32_t nowMs)
     stBreathPlan lPlan;
     ePhaseControllerState lPhase = phaseControllerStateGet();
     eVentMode lMode = breathSchedulerModeGet();
+    uint16_t lTraits = breathSchedulerModeTraitsGet(lMode);
     uint32_t lDeadlineMs;
 
     if ((breathSchedulerRunningGet() == 0U) ||
-        ((lMode != VENT_MD_APRV) && (lMode != VENT_MD_BAPAP) && (lMode != VENT_MD_VS) && (lMode != VENT_MD_CPAP_PSV) && (lMode != VENT_MD_PSV_ST) &&
-         (lMode != VENT_MD_P_SIMV) && (lMode != VENT_MD_V_SIMV) && (lMode != VENT_MD_PRVC_SIMV)) ||
+        ((lTraits & BREATH_MODE_APNEA) == 0U) ||
         ((lPhase != PHASE_INSP) && (lPhase != PHASE_EXP)) ||
         (phaseControllerActivePlanGet(&lPlan) != PHASE_CONTROL_SUCCESS)) {
         apneaEngineIdleEnter();
@@ -71,7 +71,7 @@ void apneaEngineProcess(uint32_t nowMs)
             (lPlan.triggerReason == BREATH_TRIGGER_REASON_FLOW)) {
             gApneaEngine.state = APNEA_ENGINE_MONITORING;
         } else if (lPlan.triggerReason == BREATH_TRIGGER_REASON_APNEA_BACKUP) {
-            gApneaEngine.state = lMode == VENT_MD_PSV_ST ?
+            gApneaEngine.state = (lTraits & BREATH_MODE_TIMED_BACKUP) != 0U ?
                                  APNEA_ENGINE_TIMED : APNEA_ENGINE_BACKUP;
         }
         /* SIMV timed mandatory breaths do not prove patient respiratory effort. */
@@ -84,7 +84,7 @@ void apneaEngineProcess(uint32_t nowMs)
 
     /* ST restarts its maximum cycle interval at every actual inspiration.
      * Trigger Engine runs first, so a confirmed patient effort wins this tick. */
-    if (lMode == VENT_MD_PSV_ST) {
+    if ((lTraits & BREATH_MODE_TIMED_BACKUP) != 0U) {
         if ((lPlan.backupBreathIntervalMs != 0U) &&
             ((nowMs - gApneaEngine.referenceMs) >= lPlan.backupBreathIntervalMs) &&
             (lPhase == PHASE_EXP) &&
@@ -98,8 +98,7 @@ void apneaEngineProcess(uint32_t nowMs)
     }
 
     if (gApneaEngine.state == APNEA_ENGINE_MONITORING) {
-        lDeadlineMs = lMode == VENT_MD_VS ? GetVentVsSettings()->apneaAlarmTimeMs :
-            (uint32_t)GetVentLimitSettings()->apneaTimeAlarm * 1000U;
+        lDeadlineMs = breathSchedulerApneaAlarmMsGet(lMode);
     } else if (gApneaEngine.state == APNEA_ENGINE_BACKUP) {
         lDeadlineMs = lPlan.backupBreathIntervalMs;
     } else {
@@ -112,8 +111,9 @@ void apneaEngineProcess(uint32_t nowMs)
 
     gApneaEngine.state = APNEA_ENGINE_ALARM;
     if ((lPhase == PHASE_EXP) &&
-        !(lMode == VENT_MD_VS && GetVentVsSettings()->apneaSwitch == VENT_APNEA_OFF) &&
-        ((phaseControllerExpirationReadyGet() != 0U) || lMode == VENT_MD_VS || (lPlan.mandatoryIntervalMs != 0U)) &&
+        (breathSchedulerApneaBackupEnabledGet(lMode) != 0U) &&
+        ((phaseControllerExpirationReadyGet() != 0U) || ((lTraits & BREATH_MODE_BACKUP_NO_CAPTURE) != 0U) ||
+         (lPlan.mandatoryIntervalMs != 0U)) &&
         (phaseControllerTrigger(BREATH_TRIGGER_REASON_APNEA_BACKUP, nowMs) ==
          PHASE_CONTROL_SUCCESS)) {
         gApneaEngine.state = APNEA_ENGINE_BACKUP;

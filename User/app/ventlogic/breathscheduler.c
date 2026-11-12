@@ -686,6 +686,17 @@ int8_t breathSchedulerTestRunSet(uint8_t run)
     return breathSchedulerStart(breathSchedulerModeGet());
 }
 
+uint32_t breathSchedulerApneaAlarmMsGet(eVentMode mode)
+{
+    return mode == VENT_MD_VS ? GetVentVsSettings()->apneaAlarmTimeMs :
+        (uint32_t)GetVentLimitSettings()->apneaTimeAlarm * 1000U;
+}
+
+uint8_t breathSchedulerApneaBackupEnabledGet(eVentMode mode)
+{
+    return (uint8_t)!(mode == VENT_MD_VS && GetVentVsSettings()->apneaSwitch == VENT_APNEA_OFF);
+}
+
 eVentMode breathSchedulerModeGet(void)
 {
     eVentMode lMode;

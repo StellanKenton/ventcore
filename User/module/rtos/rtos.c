@@ -62,6 +62,28 @@ int8_t repRtosTaskDelayUntilMs(uint32_t *previousWakeMs, uint32_t periodMs)
     return lOps->taskDelayUntilMs(previousWakeMs, periodMs);
 }
 
+void repRtosTaskNotify(repRtosTaskHandle handle)
+{
+    const stRepRtosOps *lOps = repRtosGetOps();
+
+    if ((lOps == NULL) || (lOps->taskNotify == NULL)) {
+        return;
+    }
+
+    lOps->taskNotify(handle);
+}
+
+int8_t repRtosTaskNotifyWaitMs(uint32_t timeoutMs)
+{
+    const stRepRtosOps *lOps = repRtosGetOps();
+
+    if ((lOps == NULL) || (lOps->taskNotifyWaitMs == NULL)) {
+        return REP_RTOS_STATUS_NOT_READY;
+    }
+
+    return lOps->taskNotifyWaitMs(timeoutMs);
+}
+
 uint32_t repRtosGetTickMs(void)
 {
     const stRepRtosOps *lOps = repRtosGetOps();

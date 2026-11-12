@@ -153,7 +153,7 @@ static void monitorEnginePlateauPressureProcess(uint32_t nowMs)
 
     lPhaseState = phaseControllerStateGet();
     /* PAC/PRVC must exclude pressure decay after the controller ends inspiration. */
-    if (((gMonitorEngine.breathPlan.mode == VENT_MD_PAC) ||
+    if ((breathPlanHasTraits(&gMonitorEngine.breathPlan, BREATH_MODE_PC_TUNED) ||
          breathPlanIsPrvc(&gMonitorEngine.breathPlan)) &&
         (lPhaseState != PHASE_INSP)) {
         return;
@@ -178,7 +178,7 @@ static void monitorEnginePlateauPressureProcess(uint32_t nowMs)
     lPressure = controlDataGet(PAT_REAL_PRS);
     if ((monitorEngineFinite(lFlow) == 0U) ||
         (monitorEngineFinite(lPressure) == 0U) ||
-        ((gMonitorEngine.breathPlan.mode != VENT_MD_PAC) &&
+        ((breathPlanHasTraits(&gMonitorEngine.breathPlan, BREATH_MODE_PC_TUNED) == 0U) &&
          ((lFlow <= -MONITOR_FLOW_DEADBAND_LPM) ||
           (lFlow >= MONITOR_FLOW_DEADBAND_LPM)))) {
         return;
@@ -231,11 +231,12 @@ static void monitorEngineDynamicPeepCalculate(void) {
 /** Keep PAC latched; require about 100 ms of quiet pressure for PSV/ST display. */
 static void monitorEnginePeepDisplayProcess(eVentMode mode) {
     float lPressure = controlDataGet(PAT_REAL_PRS);
+    uint16_t lTraits = breathSchedulerModeTraitsGet(mode);
 
-    if (mode == VENT_MD_PAC) {
+    if ((lTraits & BREATH_MODE_PC_TUNED) != 0U) {
         return;
     }
-    if ((mode == VENT_MD_CPAP_PSV) || (mode == VENT_MD_PSV_ST)) {
+    if ((lTraits & BREATH_MODE_SUPPORT_ONLY) != 0U) {
         if ((phaseControllerExpirationReadyGet() == 0U) ||
             (monitorEngineFinite(lPressure) == 0U)) {
             gMonitorEngine.peepReadySampleCount = 0U;
@@ -481,7 +482,7 @@ static void monitorEngineBreathResultStore(const stBreathResult *result) {
     gMonitorData[MONITOR_HMI_TIDA_VOL_EXP] = result->vteMl;
     gMonitorData[MONITOR_HMI_PPEAK] = result->ppeakCmh2o;
     gMonitorData[MONITOR_HMI_PLATEAU_PRS] = result->plateauPressureCmh2o;
-    if ((result->mode != VENT_MD_CPAP_PSV) && (result->mode != VENT_MD_PSV_ST)) {
+    if ((breathSchedulerModeTraitsGet(result->mode) & BREATH_MODE_SUPPORT_ONLY) == 0U) {
         gMonitorData[MONITOR_HMI_PEEP] = result->peepCmh2o;
         gMonitorData[MONITOR_HMI_PEEP_VALID] =
             (float)((result->validMask & BREATH_RESULT_VALID_PEEP) != 0U);

@@ -101,10 +101,10 @@ PAC 平台压取计划吸气结束前 100 ms 内的实测患者压力均值，�
 |---|---|
 | `main.c` | 初始化日志和控制台、注册 worker tasks 并启动调度器 |
 | `app/calibration/` | 上电只读加载 EEPROM 中五类既有校准记录，校验记录头与 CRC-16，并提供有效性查询和运行期只读访问 |
-| `app/system/taskmanager.*` | 通过 `WorkerTasksRegister()` 创建 defaultTask、VentTask、SensorTask、SysTask、AlarmTask、CommTask；全部任务使用绝对周期 `DelayUntil`，SensorTask 每 3 ms 采集传感器并处理风机反馈，VentTask 每 6 ms 执行通气控制链 |
+| `app/system/taskmanager.*` | 通过 `WorkerTasksRegister()` 创建 defaultTask、VentTask、SensorTask、SysTask、AlarmTask、CommTask；SensorTask 等任务使用绝对周期 `DelayUntil`；SensorTask 每 3 ms 采集传感器并处理风机反馈，每完成 2 个样本通过 `repRtosTaskNotify` 唤醒 VentTask，VentTask 因此与采样同相、每 6 ms 执行一次通气控制链；若 9 ms（`VENT_TASK_SYNC_TIMEOUT_MS`）内未收到通知则超时兜底运行并输出一次 `LOG_W`，恢复同步时输出 `LOG_I` |
 | `app/protocol/` | 保留 MCM 帧与接收缓存；CommTask 每 10 ms 收发，VentTask 应用参数和启停，20 ms 上发波形；旧机型功能以条件编译保留 |
 | `bsp/uart/uart.*` | USART0 PA9 TX / PA10 RX，115200、8N1；中断收发，2048 字节 RX 缓存；公开 API 仅供任务调用 |
-| `app/databus/` | 维护控制数据数组；SensorTask 保存当前及前一周期原始数据，VentTask 基于最新原始数据完成滤波和校准转换 |
+| `app/databus/` | 维护控制数据数组；SensorTask 在临界区内整组发布当前及前一周期原始数据（`RAW_*`，共 `CONTROL_DATA_RAW_COUNT` 项），VentTask 在临界区内一次性拷贝该组快照后完成滤波和校准转换，保证成对样本来自同一采样周期 |
 | `app/ventalgo/` | 实现吸气压力、吸气流量、公共 Release/PEEP 和 FiO₂ 控制器；各控制器只生成统一 `stActuatorRequest`，不直接写 BSP |
 | `app/ventlogic/` | Scheduler 为 PAC/VAC/PSV/PSV-ST/P-SIMV/V-SIMV/PRVC/PRVC-SIMV/VS/BAPAP 生成逐次 `stBreathPlan`，Phase Controller 执行计划，Trigger Engine 检测患者触发，Cycle Engine 完成 PSV 流量切换，Apnea Engine 调度 PSV 窒息后备和 PSV-ST 周期机控呼吸，Monitor Engine 发布逐次 `stBreathResult`，Actuator Controller 统一仲裁并写入 BSP |
 | `app/ventlogic/pipeflowtable.*` | 固化成人/儿童与新生儿管路压力-流量表，为 Monitor Engine 的吸气支路堵塞恢复阈值提供 Qpipe |
@@ -118,7 +118,7 @@ PAC 平台压取计划吸气结束前 100 ms 内的实测患者压力均值，�
 | `bsp/sf06sdk/sfm3119.*` | 管理两只 SFM3119；空气通道使用 PB6/PB7、200 kHz 硬件 I2C0 和 DMA 异步接收，氧气通道使用 PA12/PA11 优化模拟 I2C；启动后等待首个测量结果，每 2 ms 更新流量，每 100 个周期（200 ms）更新温度与状态，并缓存产品 ID 与序列号 |
 | `bsp/valve/valve.*` | 初始化 4 路零点阀控制输出和状态反馈输入，并提供按阀门枚举访问的接口 |
 | `module/log/` | RTT 日志、ringbuffer 输出队列和控制台命令；`vt` 支持 PAC/VAC/PSV/PSV-ST 启停、当前模式压力/流量触发设置、Cycle/Apnea 状态及呼吸结果/瞬态诊断 |
-| `module/rtos/rtos.*` | 项目层任务、调度、固定周期 `DelayUntil`、tick 和临界区接口 |
+| `module/rtos/rtos.*` | 项目层任务、调度、固定周期 `DelayUntil`、任务通知（`repRtosTaskNotify` / `repRtosTaskNotifyWaitMs`，仅任务上下文，等待返回时清除挂起通知，超时返回 `REP_RTOS_STATUS_TIMEOUT`）、tick 和临界区接口 |
 | `module/rtos/portrtos.*` | FreeRTOS 原生接口绑定 |
 | `tools/controller/` | 轻量控制算法；当前提供带输出限幅和积分抗饱和的固定周期浮点 PID |
 | `tools/ringbuffer/` | 日志输出使用的轻量级字节环形缓冲区 |
@@ -126,6 +126,23 @@ PAC 平台压取计划吸气结束前 100 ms 内的实测患者压力均值，�
 
 `vt volume <peep> <ml> [pause_pct [ti_ms rate]]` 通过 RTT 设置 VAC 参数；暂停百分比为 0..99，省略时保留当前值，上电默认 0；可在暂停值后成对指定吸气毫秒数及每分钟频率，命令校验后应用，拒绝挤占最短呼气时间的组合。`vt trigger` 按当前 PAC/VAC/PSV/PSV-ST 模式修改触发，VAC 不再落入 PAC 分支。`vt volume 15 500 0` 设置无暂停，供气覆盖完整吸气时间，目标流量按有效供气时间计算，`vt run 1` 启动；`vt status` 波形的 `volume_pause` 标记暂停阶段，`pause_settled` 标记已切入稳定段 PI，`leak_lpm` 记录患者侧泄漏估计。`develop/test_vac_matrix.py` 经 Device Tool RTT 入口完成模拟肺九组测试，保存原始日志、波形及逐呼吸振幅、泄漏目标误差统计；过零次数仅作辅助诊断。
 | `FreeRTOSConfig.h` | FreeRTOS 工程配置 |
+
+模式特性分发：模式到行为的映射只在 `breathscheduler.h` 的 `breathSchedulerModeTraitsGet()` 常量表中维护；Trigger/Phase/Cycle/Apnea/Monitor Engine 与 Pressure Controller 只通过 `breathPlanHasTraits()` 或该函数检查 `BREATH_MODE_*` 位，不再直接比较 `VENT_MD_*`（仅允许 `activePlan.mode == breathSchedulerModeGet()` 这类同一性比较）。未知或未实现模式返回 0，即不评估触发、不进入窒息监测、不启用任何专用控制路径。VS 的窒息报警时间与后备开关由 `breathSchedulerApneaAlarmMsGet()` / `breathSchedulerApneaBackupEnabledGet()` 按模式读取实时设置。新增模式时在表中加一行并按需组合下列位；若需要新行为，先新增特性位再在引擎中检查该位。接口仅供 VentTask 及同上下文的主机测试调用。
+
+| 特性位 | 当前模式 | 作用 |
+|---|---|---|
+| `BREATH_MODE_TRIGGER` | 全部 11 个已实现模式 | Trigger Engine 评估压力/流量触发（仍受 `allowedTriggerType` 约束） |
+| `BREATH_MODE_APNEA` | CPAP/PSV、PSV-ST、P-SIMV、V-SIMV、PRVC-SIMV、VS、BAPAP、APRV | Apnea Engine 监测患者努力并调度后备 |
+| `BREATH_MODE_TIMED_BACKUP` | PSV-ST | 后备为每次实际吸气重启的定时周期，状态记为 `APNEA_ENGINE_TIMED` |
+| `BREATH_MODE_BACKUP_NO_CAPTURE` | PSV-ST、VS | 后备呼吸无需等待呼气捕获完成（仍受最短呼气保护） |
+| `BREATH_MODE_BILEVEL` | BAPAP、APRV | 高压水平识别；吸气相达到报警压力高限即释放 |
+| `BREATH_MODE_HIGH_SYNC` | BAPAP | 高压末同步窗内允许流量切换提前转低压 |
+| `BREATH_MODE_TIMED_RELEASE` | APRV | 级间只按时间切换：低压自主努力不启动吸气、不选 SIMV 支持呼吸，释放直接跳到低压参考 |
+| `BREATH_MODE_VOLUME_GUARANTEE` | PRVC、PRVC-SIMV | 机控呼吸按容量目标调节压力（`breathPlanIsPrvc()`） |
+| `BREATH_MODE_VOLUME_SUPPORT` | VS | 支持呼吸按容量目标调节压力（`breathPlanIsVolumeAdaptive()`） |
+| `BREATH_MODE_PC_TUNED` | PAC | 台架整定的压力控制路径（目标不受报警高限裁剪、高流量输入、PEEP 补偿、增益调度、保持制动）、平台无死区采样且排除吸气后衰减、PEEP 显示锁存 |
+| `BREATH_MODE_PRESSURE_HOLD` | PAC、P-SIMV | 与 `BREATH_TYPE_MANDATORY_PRESSURE` 同时满足时启用平台斜率提前关阀与低增益稳压锁存 |
+| `BREATH_MODE_SUPPORT_ONLY` | CPAP/PSV、PSV-ST | 计划压力限值裁剪支持目标；PEEP 仅由安静呼气段显示，结果发布不覆盖 HMI PEEP |
 
 项目代码只能通过 `rtos.h` 使用任务、调度、tick 和临界区能力；FreeRTOS 原生 API 仅允许出现在 `portrtos.c`。日志统一使用 `LOG_I`、`LOG_W`、`LOG_E` 等宏，不能直接使用标准库输出函数。
 

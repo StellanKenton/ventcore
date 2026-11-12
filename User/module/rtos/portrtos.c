@@ -91,6 +91,20 @@ static int8_t portRtosTaskDelayUntilMs(uint32_t *previousWakeMs, uint32_t period
     return REP_RTOS_STATUS_OK;
 }
 
+static void portRtosTaskNotify(repRtosTaskHandle handle)
+{
+    if (handle != NULL) {
+        (void)xTaskNotifyGive((TaskHandle_t)handle);
+    }
+}
+
+static int8_t portRtosTaskNotifyWaitMs(uint32_t timeoutMs)
+{
+    TickType_t lTicks = (TickType_t)(((uint64_t)timeoutMs * configTICK_RATE_HZ) / 1000ULL);
+
+    return (ulTaskNotifyTake(pdTRUE, lTicks) != 0U) ? REP_RTOS_STATUS_OK : REP_RTOS_STATUS_TIMEOUT;
+}
+
 static uint32_t portRtosGetTickMs(void)
 {
     return (uint32_t)(((uint64_t)xTaskGetTickCount() * 1000ULL) / (uint64_t)configTICK_RATE_HZ);
@@ -117,6 +131,8 @@ static const stRepRtosOps gRtosOps = {
     .taskDelete = portRtosTaskDelete,
     .taskDelayMs = portRtosTaskDelayMs,
     .taskDelayUntilMs = portRtosTaskDelayUntilMs,
+    .taskNotify = portRtosTaskNotify,
+    .taskNotifyWaitMs = portRtosTaskNotifyWaitMs,
     .getTickMs = portRtosGetTickMs,
     .enterCritical = portRtosEnterCritical,
     .exitCritical = portRtosExitCritical,

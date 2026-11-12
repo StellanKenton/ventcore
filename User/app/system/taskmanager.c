@@ -112,8 +112,9 @@ static void defaultTask(void *argument)
 
 static void ventTask(void *argument)
 {
-    uint32_t lPreviousWakeMs = repRtosGetTickMs();
     uint32_t lNowMs;
+    bool lSynced = false;
+    bool lWasSynced = false;
 
     (void)argument;
     breathSchedulerInit();
@@ -125,6 +126,17 @@ static void ventTask(void *argument)
     actuatorControllerInit();
     
     for (;;) {
+        /* Wake on each completed sensor sample pair instead of a free-running period. */
+        lSynced = repRtosTaskNotifyWaitMs(VENT_TASK_SYNC_TIMEOUT_MS) == REP_RTOS_STATUS_OK;
+        if (lSynced != lWasSynced) {
+            if (lSynced) {
+                LOG_I(gTaskManagerTag, "VentTask synced to SensorTask");
+            } else {
+                LOG_W(gTaskManagerTag, "VentTask sensor sync timeout, running on %ums fallback",
+                      (unsigned int)VENT_TASK_SYNC_TIMEOUT_MS);
+            }
+            lWasSynced = lSynced;
+        }
         protocolApplyReceivedSettings();
         controlDataFilterProcess();
         controlDataCalibrationProcess();
@@ -138,7 +150,6 @@ static void ventTask(void *argument)
         actuatorControllerProcess();
         monitorDataUpdate();
         ventTestTransientRecord();
-        (void)repRtosTaskDelayUntilMs(&lPreviousWakeMs, VENT_TASK_INTERVAL_MS);
     }
 }
 
@@ -146,6 +157,7 @@ static void sensorTask(void *argument)
 {
     uint32_t lPreviousWakeMs;
     uint32_t lNowMs;
+    uint32_t lSampleCount = 0U;
 
     (void)argument;
     (void)sfm3119Init();
@@ -161,6 +173,10 @@ static void sensorTask(void *argument)
         (void)blowerVcmProcess(lNowMs);
         (void)sfm3119Process();
         controlDataRawProcess();
+        if (++lSampleCount >= VENT_TASK_SENSOR_SAMPLES) {
+            lSampleCount = 0U;
+            repRtosTaskNotify(gVentTaskHandle);
+        }
         (void)blowerVcmProcess(repRtosGetTickMs());
         (void)repRtosTaskDelayUntilMs(&lPreviousWakeMs, SENSOR_TASK_INTERVAL_MS);
     }

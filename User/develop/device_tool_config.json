@@ -73,6 +73,42 @@
           "rtt": 19031
         }
       }
+    },
+    "computer3": {
+      "description": "Linux (WSL/container) development machine",
+      "os": "linux",
+      "hostnames": [
+        "Aurora"
+      ],
+      "build": {
+        "type": "cmake",
+        "source_dir": ".",
+        "build_dir": "build/Debug",
+        "build_type": "Debug",
+        "generator": "Ninja",
+        "cmake": "/usr/bin/cmake",
+        "ninja": "/usr/bin/ninja",
+        "compiler_bin_dir": "/usr/bin",
+        "toolchain_file": "cmake/arm-none-eabi-gcc.cmake",
+        "export_compile_commands": true,
+        "extra_configure_args": []
+      },
+      "flash_image": "build/Debug/ventcore.hex",
+      "jlink": {
+        "device": "GD32F470ZE",
+        "interface": "swd",
+        "speed_khz": 4000,
+        "serial_number": null,
+        "jlink_exe": "/usr/bin/JLinkExe",
+        "gdb_server": "/usr/bin/JLinkGDBServerCLExe",
+        "rtt_client": "/usr/bin/JLinkRTTClientExe",
+        "ports": {
+          "gdb": 2341,
+          "swo": 2342,
+          "telnet": 2343,
+          "rtt": 19031
+        }
+      }
     }
   }
 }

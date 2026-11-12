@@ -26,6 +26,8 @@ HARNESS = r'''
 volatile uint16_t adc_value[ADC_CH_COUNT];
 const SFM3119_Result *sfm3119GetResult(eSfm3119SensorIndex index) { (void)index; return NULL; }
 int8_t blowerVcmGetFeedback(stBlowerVcmFeedback *feedback) { *feedback = (stBlowerVcmFeedback){0}; return 1; }
+void repRtosEnterCritical(void) {}
+void repRtosExitCritical(void) {}
 
 static stCalibrationProxFlow gTable;
 static stCalibrationZero gZero = {.proxPressureAd = 2048, .peepPressureAd = 2048};

@@ -53,6 +53,9 @@ typedef enum {
     CONTROL_DATA_COUNT
 } ControlData_Index_EnumDef;
 
+/* RAW_* entries occupy indices [0, CONTROL_DATA_RAW_COUNT) and are published by SensorTask. */
+#define CONTROL_DATA_RAW_COUNT    ((unsigned int)RAW_BLOWER_SPEED + 1U)
+
 float controlDataGet(ControlData_Index_EnumDef index);
 void controlDataSet(ControlData_Index_EnumDef index, float data);
 

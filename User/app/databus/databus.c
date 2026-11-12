@@ -13,6 +13,7 @@
 #include "calibtrans.h"
 #include "controldata.h"
 #include "iir1.h"
+#include "rtos.h"
 #include "sfm3119.h"
 #include "settingdata.h"
 
@@ -75,6 +76,8 @@ void controlDataRawProcess(void) {
 
     (void)blowerVcmGetFeedback(&lBlowerFeedback);
 
+    /* Publish the sample pair atomically so VentTask never mixes two sensor periods. */
+    repRtosEnterCritical();
     controlDataSet(RAW_INSP_AD_PRE, controlDataGet(RAW_INSP_AD));
     controlDataSet(RAW_INSP_AD, lInspPrs);
     controlDataSet(RAW_MDIFF_AD_PRE, controlDataGet(RAW_MDIFF_AD));
@@ -88,43 +91,53 @@ void controlDataRawProcess(void) {
     controlDataSet(RAW_O2_FLOW_PRE, controlDataGet(RAW_O2_FLOW));
     controlDataSet(RAW_O2_FLOW, lO2Flow);
     controlDataSet(RAW_BLOWER_SPEED, lBlowerFeedback.speedRps);
+    repRtosExitCritical();
 }
 
 void controlDataFilterProcess(void) {
+    float lRaw[CONTROL_DATA_RAW_COUNT];
     float lFiltered;
+    unsigned int lIndex;
 
     if (gcontrolDataFiltersInitialized == 0U) {
         controlDataFiltersInit();
     }
 
-    lFiltered = UnitAlgoButterworthFilterUpdate(controlDataGet(RAW_INSP_AD), &gButterworthFilters[0U]);
+    /* Snapshot the raw pair in one critical section; SensorTask has higher priority. */
+    repRtosEnterCritical();
+    for (lIndex = 0U; lIndex < CONTROL_DATA_RAW_COUNT; lIndex++) {
+        lRaw[lIndex] = controlDataGet((ControlData_Index_EnumDef)lIndex);
+    }
+    repRtosExitCritical();
+
+    lFiltered = UnitAlgoButterworthFilterUpdate(lRaw[RAW_INSP_AD], &gButterworthFilters[0U]);
     controlDataSet(INSP_PRS_BWF, lFiltered);
-    lFiltered = UnitAlgoButterworthFilterUpdate(controlDataGet(RAW_MDIFF_AD), &gButterworthFilters[1U]);
+    lFiltered = UnitAlgoButterworthFilterUpdate(lRaw[RAW_MDIFF_AD], &gButterworthFilters[1U]);
     controlDataSet(MDIFF_PRS_BWF, lFiltered);
-    lFiltered = UnitAlgoButterworthFilterUpdate(controlDataGet(RAW_PEEP_AD), &gButterworthFilters[2U]);
+    lFiltered = UnitAlgoButterworthFilterUpdate(lRaw[RAW_PEEP_AD], &gButterworthFilters[2U]);
     controlDataSet(PEEP_PRS_BWF, lFiltered);
-    lFiltered = UnitAlgoButterworthFilterUpdate(controlDataGet(RAW_EXP_AD), &gButterworthFilters[3U]);
+    lFiltered = UnitAlgoButterworthFilterUpdate(lRaw[RAW_EXP_AD], &gButterworthFilters[3U]);
     controlDataSet(EXP_PRS_BWF, lFiltered);
-    lFiltered = UnitAlgoButterworthFilterUpdate(controlDataGet(RAW_INSP_FLOW), &gButterworthFilters[4U]);
+    lFiltered = UnitAlgoButterworthFilterUpdate(lRaw[RAW_INSP_FLOW], &gButterworthFilters[4U]);
     controlDataSet(INSP_FLOW_BWF, lFiltered);
-    lFiltered = UnitAlgoButterworthFilterUpdate(controlDataGet(RAW_O2_FLOW), &gButterworthFilters[5U]);
+    lFiltered = UnitAlgoButterworthFilterUpdate(lRaw[RAW_O2_FLOW], &gButterworthFilters[5U]);
     controlDataSet(O2_FLOW_BWF, lFiltered);
 
-    lFiltered = controlDataLpf2Run(gPressureFilters[0U], controlDataGet(RAW_INSP_AD), controlDataGet(RAW_INSP_AD_PRE));
+    lFiltered = controlDataLpf2Run(gPressureFilters[0U], lRaw[RAW_INSP_AD], lRaw[RAW_INSP_AD_PRE]);
     controlDataSet(INSP_PRS_FILTERED, lFiltered);
-    lFiltered = controlDataLpf2Run(gPressureFilters[1U], controlDataGet(RAW_MDIFF_AD), controlDataGet(RAW_MDIFF_AD_PRE));
+    lFiltered = controlDataLpf2Run(gPressureFilters[1U], lRaw[RAW_MDIFF_AD], lRaw[RAW_MDIFF_AD_PRE]);
     controlDataSet(MDIFF_PRS_FILTERED, lFiltered);
-    lFiltered = controlDataLpf2Run(gPressureFilters[2U], controlDataGet(RAW_PEEP_AD), controlDataGet(RAW_PEEP_AD_PRE));
+    lFiltered = controlDataLpf2Run(gPressureFilters[2U], lRaw[RAW_PEEP_AD], lRaw[RAW_PEEP_AD_PRE]);
     controlDataSet(PEEP_PRS_FILTERED, lFiltered);
-    lFiltered = controlDataLpf2Run(gPressureFilters[3U], controlDataGet(RAW_EXP_AD), controlDataGet(RAW_EXP_AD_PRE));
+    lFiltered = controlDataLpf2Run(gPressureFilters[3U], lRaw[RAW_EXP_AD], lRaw[RAW_EXP_AD_PRE]);
     controlDataSet(EXP_PRS_FILTERED, lFiltered);
 
-    lFiltered = controlDataLpf2Run(gFlowFilters[0U], controlDataGet(RAW_INSP_FLOW), controlDataGet(RAW_INSP_FLOW_PRE));
+    lFiltered = controlDataLpf2Run(gFlowFilters[0U], lRaw[RAW_INSP_FLOW], lRaw[RAW_INSP_FLOW_PRE]);
     controlDataSet(INSP_FLOW_FILTERED, lFiltered);
     lFiltered = lpf1Run(&gInspFlowTriggerFilter,
-                        0.5F * (controlDataGet(RAW_INSP_FLOW) + controlDataGet(RAW_INSP_FLOW_PRE)));
+                        0.5F * (lRaw[RAW_INSP_FLOW] + lRaw[RAW_INSP_FLOW_PRE]));
     controlDataSet(INSP_FLOW_TRIGER_FILTERED, lFiltered);
-    lFiltered = controlDataLpf2Run(gFlowFilters[1U], controlDataGet(RAW_O2_FLOW), controlDataGet(RAW_O2_FLOW_PRE));
+    lFiltered = controlDataLpf2Run(gFlowFilters[1U], lRaw[RAW_O2_FLOW], lRaw[RAW_O2_FLOW_PRE]);
     controlDataSet(O2_FLOW_FILTERED, lFiltered);
 }
 
