@@ -36,6 +36,7 @@ add_executable(ventcore
     User/app/protocol/ProtoclOfProcess.c
     User/app/protocol/ProtoclOfTrasn.c
     User/bsp/uart/uart.c
+    User/bsp/flash/flash.c
     User/app/databus/settingdata.c
     User/app/physalarm/physalarmapnea.c
     User/app/physalarm/physalarmmanager.c
@@ -47,6 +48,7 @@ add_executable(ventcore
     User/app/techalarm/techcomm.c
     User/app/techalarm/techcal.c
     User/app/system/taskmanager.c
+    User/app/upgrade/upgrade.c
     User/app/ventalgo/expirationcontroller.c
     User/app/ventalgo/fio2controller.c
     User/app/ventalgo/flowcontroller.c
@@ -70,6 +72,9 @@ add_executable(ventcore
     User/bsp/sf06sdk/sfm_sf06_i2c.c
     User/bsp/sf06sdk/sfm3119.c
     User/bsp/valve/valve.c
+    User/module/crc/crc.c
+    User/module/flag/flag.c
+    User/module/flag/portflag.c
     User/module/log/console.c
     User/module/log/consoleRegisted/sysdebug.c
     User/module/log/consoleRegisted/venttest.c
@@ -87,6 +92,7 @@ add_executable(ventcore
     Firmware/CMSIS/GD/GD32F4xx/Source/GCC/startup_gd32f470zetx.s
     Firmware/GD32F4xx_standard_peripheral/Source/gd32f4xx_adc.c
     Firmware/GD32F4xx_standard_peripheral/Source/gd32f4xx_dma.c
+    Firmware/GD32F4xx_standard_peripheral/Source/gd32f4xx_fmc.c
     Firmware/GD32F4xx_standard_peripheral/Source/gd32f4xx_gpio.c
     Firmware/GD32F4xx_standard_peripheral/Source/gd32f4xx_i2c.c
     Firmware/GD32F4xx_standard_peripheral/Source/gd32f4xx_rcu.c
@@ -103,6 +109,7 @@ target_include_directories(ventcore PRIVATE
     User/app/physalarm
     User/app/techalarm
     User/app/system
+    User/app/upgrade
     User/app/ventalgo
     User/app/ventlogic
     User/bsp
@@ -110,8 +117,11 @@ target_include_directories(ventcore PRIVATE
     User/bsp/blower_vcm
     User/bsp/dvalve
     User/bsp/eeprom
+    User/bsp/flash
     User/bsp/sf06sdk
     User/bsp/valve
+    User/module/crc
+    User/module/flag
     User/module/log
     User/module/log/consoleRegisted
     User/module/log/SEGGER

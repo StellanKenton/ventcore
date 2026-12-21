@@ -29,6 +29,7 @@
 #include "venttest.h"
 #include "ProtoclOfMcm.h"
 #include "uart.h"
+#include "upgrade.h"
 
 static const char *const gTaskManagerTag = "taskManager";
 static bool gWorkerTasksCreated = false;
@@ -193,16 +194,18 @@ static void sysTask(void *argument)
     }
 }
 
-/** Own the MCM UART and protocol queues; report heartbeat progress through RTT. */
+/** Own the MCM UART and protocol queues, and the app side of the board upgrade; report heartbeat progress through RTT. */
 static void commTask(void *argument) {
     uint32_t lPreviousWakeMs = repRtosGetTickMs();
     uint32_t lLastReportMs = lPreviousWakeMs;
     (void)argument;
+    upgradeInit();
     ProtocolProcessInit(0U);
     uartInit();
     LOG_I(gTaskManagerTag, "CommTask ready: USART0 PA9/PA10 %lu 8N1", (unsigned long)UART_MCM_BAUDRATE);
     for (;;) {
         ProtocolProcessMain(0U);
+        upgradeProcess(repRtosGetTickMs());
         uint32_t lNowMs = repRtosGetTickMs();
         if ((uint32_t)(lNowMs - lLastReportMs) >= COMM_TASK_REPORT_INTERVAL_MS) {
             stProtocolHeartbeatStats lStats;

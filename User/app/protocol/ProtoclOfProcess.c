@@ -14,6 +14,7 @@
 //#include "SEGGER_RTT.h"
 #include "ProtoclOfProcess.h"
 #include "ProtoclOfMcm.h"
+#include "upgrade.h"
 //#include "ProtoclOfPcm.h"
 // #include "ProtoclOfCalib.h" /* Pending calibration transport port. */
 /** Write a complete frame or leave the queue unchanged. Task context only. */
@@ -341,6 +342,14 @@ ProtocolStatus_t ProtocolProcessRxData(uint8_t instance)
             memset(&packet, 0, sizeof(packet));
             packet.m_crc = ProtocolGetCRC(g_UsartMgrs[instance].m_protocolState.m_rxBuffer.m_buffer);
             ProtocolProcessReceivedAck(instance, &packet);
+            return PROTOCOL_OK;
+        }
+        /* Upgrade requests carry cmd + data, not sub-IDs: app/upgrade answers them. */
+        if ((g_UsartMgrs[instance].m_protocolState.m_rxBuffer.m_buffer[2] == PROTOCOL_RX_MID_UPGRADE)
+            && (g_UsartMgrs[instance].m_protocolState.m_rxBuffer.m_buffer[4] != 0U)) {
+            g_UsartMgrs[instance].m_rxCount++;
+            upgradeRequest(&g_UsartMgrs[instance].m_protocolState.m_rxBuffer.m_buffer[PROTOCOL_HEADER_PACK_SIZE],
+                           g_UsartMgrs[instance].m_protocolState.m_rxBuffer.m_buffer[4]);
             return PROTOCOL_OK;
         }
         ProtocolStatus_t parseStatus = ProtocolParsePacket(g_UsartMgrs[instance].m_protocolState.m_rxBuffer.m_buffer, expectedPacketSize, &packet);

@@ -11,7 +11,8 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 MEMORY
 {
   RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 192K
-  FLASH (rx)      : ORIGIN = 0x08010000, LENGTH = 960K
+  /* App region of VentVCMBoot: 0x08010000..0x0807FFFF (512 KB part, boot + flag pages take 64 KB). */
+  FLASH (rx)      : ORIGIN = 0x08010000, LENGTH = 448K
   TCMRAM (rw)     : ORIGIN = 0x10000000, LENGTH = 64K
 }
 

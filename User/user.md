@@ -100,9 +100,12 @@ PAC 平台压取计划吸气结束前 100 ms 内的实测患者压力均值，�
 | 路径 | 职责 |
 |---|---|
 | `main.c` | 初始化日志和控制台、注册 worker tasks 并启动调度器 |
+| `gd32f4xx_libopt.h` | 标准外设库头文件选择；App 起始地址 `APP_FLASH_BASE`（`0x08010000`）和 Boot 标志页地址，与 VentVCMBoot `User/gd32f4xx_libopt.h` 一致。链接脚本 `Firmware/Ld/GD32F470ZETX_FALSH.ld` 的 FLASH 为 `0x08010000` 起 448 KB，即 VentVCMBoot 的 App 区 |
 | `app/calibration/` | 上电只读加载 EEPROM 中五类既有校准记录，校验记录头与 CRC-16，并提供有效性查询和运行期只读访问 |
 | `app/system/taskmanager.*` | 通过 `WorkerTasksRegister()` 创建 defaultTask、VentTask、SensorTask、SysTask、AlarmTask、CommTask；SensorTask 等任务使用绝对周期 `DelayUntil`；SensorTask 每 3 ms 采集传感器并处理风机反馈，每完成 2 个样本通过 `repRtosTaskNotify` 唤醒 VentTask，VentTask 因此与采样同相、每 6 ms 执行一次通气控制链；若 9 ms（`VENT_TASK_SYNC_TIMEOUT_MS`）内未收到通知则超时兜底运行并输出一次 `LOG_W`，恢复同步时输出 `LOG_I` |
 | `app/protocol/` | 保留 MCM 帧与接收缓存；CommTask 每 10 ms 收发，VentTask 应用参数和启停，20 ms 上发波形；旧机型功能以条件编译保留 |
+| `app/upgrade/upgrade.*` | 升级的 App 侧（从 ventblower `app/mcmlink` 移植，2026-12-21，未上板验证）：MCM 的 MainID `0xA6` 帧是 `cmd + 数据` 而不是子 ID，`ProtocolProcessRxData()` 在子 ID 解析前把它交给 `upgradeRequest()`；应答走 `0xA3`（`cmd | 0x80` + 状态 + 数据）。`GET_INFO` 报 mode = App、board_id 2、hw_ver V0.4（待确认）、boot_ver 0、app_ver 取标志记录里 Boot 写入的 `imgVersion`、`bootFailCnt`；`ENTER_UPGRADE` 先应答，100 ms 后写 `upgradeReq = 1` 并复位进 Boot；其他命令应答 `0x02`。上电 10 s 后若 `bootFailCnt != 0` 写一条清零记录。擦标志页会让 CPU 停约 45 ms，所以只在模式为 IDLE（`breathSchedulerModeGet()`）时写：通气中 `ENTER_UPGRADE` 应答 `0x02`，清零推迟到停止通气。由 CommTask 每 10 ms 调用 `upgradeProcess()` |
+| `bsp/flash/flash.*` | 内部 flash，只擦写 Boot 标志页 `BOOT_FLAG_PAGE_A/B`（`0x0800E000`/`0x0800F000`，各 4 KB，地址在 `gd32f4xx_libopt.h`）；不碰 Boot 和 App 区 |
 | `bsp/uart/uart.*` | USART0 PA9 TX / PA10 RX，115200、8N1；中断收发，2048 字节 RX 缓存；公开 API 仅供任务调用 |
 | `app/databus/` | 维护控制数据数组；SensorTask 在临界区内整组发布当前及前一周期原始数据（`RAW_*`，共 `CONTROL_DATA_RAW_COUNT` 项），VentTask 在临界区内一次性拷贝该组快照后完成滤波和校准转换，保证成对样本来自同一采样周期 |
 | `app/ventalgo/` | 实现吸气压力、吸气流量、公共 Release/PEEP 和 FiO₂ 控制器；各控制器只生成统一 `stActuatorRequest`，不直接写 BSP |
@@ -117,6 +120,8 @@ PAC 平台压取计划吸气结束前 100 ms 内的实测患者压力均值，�
 | `bsp/eeprom/m24512r.*` | 使用 PD10/PD11 软件 I2C 访问 M24512-R，提供跨页写入和任意字节读取；上电校准加载流程仅调用读取接口，不改写 EEPROM |
 | `bsp/sf06sdk/sfm3119.*` | 管理两只 SFM3119；空气通道使用 PB6/PB7、200 kHz 硬件 I2C0 和 DMA 异步接收，氧气通道使用 PA12/PA11 优化模拟 I2C；启动后等待首个测量结果，每 2 ms 更新流量，每 100 个周期（200 ms）更新温度与状态，并缓存产品 ID 与序列号 |
 | `bsp/valve/valve.*` | 初始化 4 路零点阀控制输出和状态反馈输入，并提供按阀门枚举访问的接口 |
+| `module/crc/` | CRC16 和 CRC32（标志记录），从 VentVCMBoot 原样拷贝 |
+| `module/flag/` | Boot 标志记录（两页轮流写，seq 最大且 CRC 正确的为最新）；`flag.*` 从 VentVCMBoot 原样拷贝，`portflag.*` 是 App 侧实现（只有 CommTask 写，不加锁） |
 | `module/log/` | RTT 日志、ringbuffer 输出队列和控制台命令；`vt` 支持 PAC/VAC/PSV/PSV-ST 启停、当前模式压力/流量触发设置、Cycle/Apnea 状态及呼吸结果/瞬态诊断 |
 | `module/rtos/rtos.*` | 项目层任务、调度、固定周期 `DelayUntil`、任务通知（`repRtosTaskNotify` / `repRtosTaskNotifyWaitMs`，仅任务上下文，等待返回时清除挂起通知，超时返回 `REP_RTOS_STATUS_TIMEOUT`）、tick 和临界区接口 |
 | `module/rtos/portrtos.*` | FreeRTOS 原生接口绑定 |
