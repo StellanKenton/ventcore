@@ -96,7 +96,7 @@ void upgradeRequest(const uint8_t *req, uint8_t len)
     if (req[0] == UPGRADE_CMD_GET_INFO) {
         lRspLen = (lStatus == UPGRADE_RSP_OK) ? upgradeGetInfo(lRsp) : lRspLen;
     } else if (req[0] == UPGRADE_CMD_ENTER_UPGRADE) {
-        lStatus = ((lStatus == UPGRADE_RSP_OK) && !upgradeIsIdle()) ? UPGRADE_RSP_STATE : lStatus;
+        lStatus = ((lStatus == UPGRADE_RSP_OK) && !upgradeIsIdle()) ? UPGRADE_RSP_CONDITION : lStatus;
     } else {
         lStatus = UPGRADE_RSP_STATE;
     }

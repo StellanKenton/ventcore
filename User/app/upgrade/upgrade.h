@@ -27,7 +27,8 @@ extern "C" {
 #define UPGRADE_RSP_FLAG            0x80U       /* reply cmd = request cmd | flag */
 #define UPGRADE_RSP_OK              0x00U
 #define UPGRADE_RSP_PARAM           0x01U       /* wrong request length */
-#define UPGRADE_RSP_STATE           0x02U       /* not valid in the app, or ventilation is running */
+#define UPGRADE_RSP_STATE           0x02U       /* command not valid in the app */
+#define UPGRADE_RSP_CONDITION       0x03U       /* ENTER_UPGRADE refused: ventilation is running */
 #define UPGRADE_RSP_MAX             16U         /* byte, GET_INFO reply is 15 */
 #define UPGRADE_FRAME_MAX           32U         /* byte, a whole reply frame */
 
